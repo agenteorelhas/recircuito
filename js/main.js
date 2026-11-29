@@ -6,6 +6,14 @@
 'use strict';
 
 /* ============================================================
+   UTILITÁRIO: localStorage com try/catch
+   Evita crash em modo privado (Safari) e quota excedida
+   ============================================================ */
+function lsGet(k)    { try { return localStorage.getItem(k);    } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v);        } catch (e) {} }
+function lsRemove(k) { try { localStorage.removeItem(k);        } catch (e) {} }
+
+/* ============================================================
    1. MENU MOBILE (hamburger)
    ============================================================ */
 (function menuMobile() {
@@ -38,7 +46,7 @@
   if (!btn) return;
 
   // Restaura preferência salva
-  if (localStorage.getItem('recircuito_contraste') === 'alto') {
+  if (lsGet('recircuito_contraste') === 'alto') {
     document.body.classList.add('alto-contraste');
     btn.setAttribute('aria-pressed', 'true');
     btn.textContent = '☀ Contraste Normal';
@@ -48,7 +56,7 @@
     const ativo = document.body.classList.toggle('alto-contraste');
     btn.setAttribute('aria-pressed', ativo);
     btn.textContent = ativo ? '☀ Contraste Normal' : '◑ Alto Contraste';
-    localStorage.setItem('recircuito_contraste', ativo ? 'alto' : 'normal');
+    lsSet('recircuito_contraste', ativo ? 'alto' : 'normal');
   });
 })();
 
@@ -64,36 +72,38 @@
   form.noValidate = true;
 
   const campos = {
-    nome:      { el: form.querySelector('#nome'),      re: /^[A-Za-zÀ-ú ]{3,}$/,   msg: 'Nome deve ter pelo menos 3 caracteres.' },
-    email:     { el: form.querySelector('#email'),     re: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, msg: 'Informe um e-mail válido.' },
-    telefone:  { el: form.querySelector('#telefone'),  re: /^\(?\d{2}\)?\s?\d{4,5}-?\d{4}$/, msg: 'Formato: (11) 91234-5678.', opcional: true },
-    'data-contato':     { el: form.querySelector('#data-contato'),     re: /^\d{4}-\d{2}-\d{2}$/, msg: 'Informe uma data válida.', opcional: true },
-    'qtd-equipamentos': { el: form.querySelector('#qtd-equipamentos'), re: /^([1-9]\d{0,2}|1000)$/, msg: 'Informe um número entre 1 e 1000.', opcional: true },
-    assunto:   { el: form.querySelector('#assunto'),   re: /.+/,                      msg: 'Selecione um assunto.' },
-    mensagem:  { el: form.querySelector('#mensagem'),  re: /[\s\S]{20,}/,             msg: 'Mensagem deve ter pelo menos 20 caracteres.' },
+    nome:               { el: form.querySelector('#nome'),              re: /^[A-Za-zÀ-ú ]{3,}$/,            msg: 'Nome deve ter pelo menos 3 caracteres.' },
+    email:              { el: form.querySelector('#email'),             re: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,    msg: 'Informe um e-mail válido.' },
+    telefone:           { el: form.querySelector('#telefone'),          re: /^\(?\d{2}\)?\s?\d{4,5}-?\d{4}$/, msg: 'Formato: (11) 91234-5678.', opcional: true },
+    'data-contato':     { el: form.querySelector('#data-contato'),      re: /^\d{4}-\d{2}-\d{2}$/,           msg: 'Informe uma data válida.',           opcional: true },
+    'qtd-equipamentos': { el: form.querySelector('#qtd-equipamentos'),  re: /^([1-9]\d{0,2}|1000)$/,         msg: 'Informe um número entre 1 e 1000.', opcional: true },
+    assunto:            { el: form.querySelector('#assunto'),            re: /.+/,                             msg: 'Selecione um assunto.' },
+    mensagem:           { el: form.querySelector('#mensagem'),           re: /[\s\S]{20,}/,                    msg: 'Mensagem deve ter pelo menos 20 caracteres.' },
   };
 
   // Restaura rascunho do localStorage
   Object.entries(campos).forEach(([key, cfg]) => {
     if (!cfg.el) return;
-    const val = localStorage.getItem('recircuito_form_' + key);
-    if (val) cfg.el.value = val;
+    const val = lsGet('recircuito_form_' + key);
+    if (val !== null && val !== '') cfg.el.value = val;
   });
 
-  // Salva rascunho enquanto digita
+  // Salva rascunho enquanto digita / altera
+  // <select> dispara 'change'; inputs e textarea disparam 'input'
   Object.entries(campos).forEach(([key, cfg]) => {
     if (!cfg.el) return;
-    cfg.el.addEventListener('input', () => {
-      localStorage.setItem('recircuito_form_' + key, cfg.el.value);
+    const evento = cfg.el.tagName === 'SELECT' ? 'change' : 'input';
+    cfg.el.addEventListener(evento, () => {
+      lsSet('recircuito_form_' + key, cfg.el.value);
     });
   });
 
   // Valida campo individual
   function validarCampo(key, cfg) {
     if (!cfg.el) return true;
-    const val     = cfg.el.value.trim();
-    const msgEl   = document.getElementById('erro-' + key);
-    const valido  = cfg.opcional && val === '' ? true : cfg.re.test(val);
+    const val    = cfg.el.value.trim();
+    const msgEl  = document.getElementById('erro-' + key);
+    const valido = cfg.opcional && val === '' ? true : cfg.re.test(val);
 
     cfg.el.classList.toggle('erro', !valido);
     cfg.el.classList.toggle('ok',   valido);
@@ -101,7 +111,7 @@
       msgEl.textContent = valido ? '' : cfg.msg;
       msgEl.classList.toggle('visivel', !valido);
     }
-    cfg.el.setAttribute('aria-invalid', !valido);
+    cfg.el.setAttribute('aria-invalid', String(!valido));
     return valido;
   }
 
@@ -127,8 +137,8 @@
       return;
     }
 
-    // Limpa localStorage após envio
-    Object.keys(campos).forEach(key => localStorage.removeItem('recircuito_form_' + key));
+    // Limpa localStorage após envio bem-sucedido
+    Object.keys(campos).forEach(key => lsRemove('recircuito_form_' + key));
 
     // Exibe mensagem de sucesso
     const sucesso = document.getElementById('form-sucesso');
@@ -145,7 +155,7 @@
    4. FILTRO DE NOTÍCIAS
    ============================================================ */
 (function filtroNoticias() {
-  const btns = document.querySelectorAll('.filtro-noticias button');
+  const btns    = document.querySelectorAll('.filtro-noticias button');
   const artigos = document.querySelectorAll('article.noticia');
   if (!btns.length) return;
 
@@ -169,11 +179,11 @@
    5. CICLOBOT – FAQ simples (assistente no site)
    ============================================================ */
 (function ciclobot() {
-  const btn        = document.getElementById('ciclobot-toggle');
-  const painel     = document.getElementById('ciclobot-painel');
-  const inputEl    = document.getElementById('ciclobot-input');
-  const enviarBtn  = document.getElementById('ciclobot-enviar');
-  const chatEl     = document.getElementById('ciclobot-chat');
+  const btn       = document.getElementById('ciclobot-toggle');
+  const painel    = document.getElementById('ciclobot-painel');
+  const inputEl   = document.getElementById('ciclobot-input');
+  const enviarBtn = document.getElementById('ciclobot-enviar');
+  const chatEl    = document.getElementById('ciclobot-chat');
   if (!btn || !painel) return;
 
   const respostas = [
@@ -239,10 +249,10 @@
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
       if (!entry.isIntersecting) return;
-      const el  = entry.target;
+      const el   = entry.target;
       const alvo = parseFloat(el.dataset.contador);
       const casas = parseInt(el.dataset.decimais || '0', 10);
-      const fmt = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+      const fmt  = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
       const dur  = 1800;
       const ini  = performance.now();
 
@@ -282,9 +292,9 @@
     '<button type="button" class="lightbox-fechar" aria-label="Fechar imagem ampliada">✕ Fechar</button>';
   document.body.appendChild(overlay);
 
-  const img      = overlay.querySelector('.lightbox-img');
-  const legenda  = overlay.querySelector('.lightbox-legenda');
-  const fechar   = overlay.querySelector('.lightbox-fechar');
+  const img     = overlay.querySelector('.lightbox-img');
+  const legenda = overlay.querySelector('.lightbox-legenda');
+  const fechar  = overlay.querySelector('.lightbox-fechar');
   let origem = null; // botão que abriu (para devolver o foco)
 
   function abrir(btn) {
